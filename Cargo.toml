@@ -44,7 +44,7 @@ tokio = { version = "1.53", features = ["full", "signal"] }
 # Rama - HTTP/WebSocket layer. `tcp` is what the direct `/cable` listener binds
 # with (src/transport/http.rs); it is declared here, not inherited, so a
 # standalone checkout resolves the same version the fleet pins.
-rama = { version = "0.4.0", features = ["http-full", "tcp"] }
+rama = { version = "0.5.0", features = ["http-backend", "dns", "tcp", "ws", "rustls", "ring"] }
 
 # Serialization
 serde = { version = "1.0", features = ["derive"] }

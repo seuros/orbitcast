@@ -326,7 +326,10 @@ async fn empty_origin_allow_list_rejects_every_browser_origin() {
 async fn health_and_readiness_endpoints() {
     let server = start(base_config()).await;
 
-    assert_eq!(http_get(&server, "/healthz").await.status(), StatusCode::OK);
+    let healthy = http_get(&server, "/healthz").await;
+    assert_eq!(healthy.status(), StatusCode::OK);
+    assert_eq!(healthy.headers()["server"], "orbitcast");
+    assert!(healthy.headers().contains_key("date"), "responses are dated");
     // The memory backend is always ready; signed mode has no Rails to report.
     let ready = http_get(&server, "/readyz").await;
     assert_eq!(ready.status(), StatusCode::OK);

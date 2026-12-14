@@ -85,8 +85,7 @@ pub const DEFAULT_OUTBOUND_QUEUE_BYTES: usize = 1024 * 1024;
 /// Default ceiling on the `/cable` upgrade request's header section (16 KiB).
 pub const DEFAULT_MAX_HEADER_BYTES: usize = 16 * 1024;
 
-/// Floor on the configurable header ceiling: rama's HTTP/1 parser refuses a
-/// smaller read buffer.
+/// Minimum configurable request-head limit (8 KiB).
 pub const MIN_MAX_HEADER_BYTES: usize = 8192;
 
 /// Hard ceiling on the configurable header ceiling (1 MiB).

@@ -8,15 +8,12 @@
 //! The PostgreSQL module (`#[ignore]`, needs `DATABASE_URL`) exercises the
 //! control LISTEN round trip exactly as the Ruby publisher drives it: a raw
 //! `pg_notify` on the derived control channel.
-
-// Every binding clippy::significant_drop_tightening flags in this file is a
-// fixture of Arcs and JoinHandles, never a lock guard: the lint walks field
-// types transitively and reaches `RpcClient`'s rama connection pool (or a rama
-// HTTP client's own pool), whose slots are tokio semaphore permits marked
-// `#[clippy::has_significant_drop]`.
-#![expect(
-    clippy::significant_drop_tightening,
-    reason = "TestServer/Backend/Connections are fixtures reaching pool permits, not lock guards"
+#![cfg_attr(
+    feature = "memory",
+    expect(
+        clippy::significant_drop_tightening,
+        reason = "pooled test clients stay alive through the exchange"
+    )
 )]
 
 #[cfg(feature = "memory")]

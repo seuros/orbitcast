@@ -54,10 +54,8 @@
 //!   forwarding headers are ignored: a header anyone can send is not an
 //!   identity. A request with no peer address (there is none in unit tests)
 //!   is not rate limited.
-//! - `max_header_bytes`: the HTTP/1 read buffer, which bounds the header
-//!   section of every request on this listener; a larger head fails the
-//!   connection before any upgrade. (HTTP/2 gets the same bound as its header
-//!   list size.)
+//! - `max_header_bytes`: the HTTP/1 request-head limit and HTTP/2 decoded
+//!   header-list limit, both enforced before routing or upgrading.
 //! - `handshake_timeout_ms`: a deadline on completing the upgrade, from the
 //!   moment the request reaches this router until the WebSocket is
 //!   established. A handshake that misses it is abandoned and counted
@@ -105,9 +103,9 @@ use std::time::Duration;
 use async_trait::async_trait;
 use bytes::Bytes;
 use dashmap::DashMap;
-use rama::Service;
 use rama::extensions::ExtensionsRef;
 use rama::futures::{SinkExt, StreamExt};
+use rama::graceful::WeakScope;
 use rama::http::headers::{HeaderMapExt, SecWebSocketProtocol};
 use rama::http::io::upgrade;
 use rama::http::layer::upgrade::UpgradeResponse;
@@ -118,9 +116,9 @@ use rama::http::ws::protocol::{CloseFrame, Message, ProtocolError, Role, WebSock
 use rama::http::ws::runtime::AsyncWebSocket;
 use rama::http::{Body, HeaderValue, Method, Request, Response, StatusCode};
 use rama::net::stream::SocketInfo;
-use rama::rt::Executor;
 use rama::tcp::server::TcpListener;
 use rama::utils::str::non_empty_str;
+use rama::{Layer, Service};
 use tokio::sync::{mpsc, watch};
 use tracing::{debug, info, warn};
 
@@ -184,7 +182,7 @@ impl BoundListener {
 /// the error names `addr`. Also when the bound socket cannot report its local
 /// address.
 pub async fn bind(addr: &str) -> anyhow::Result<BoundListener> {
-    let listener = TcpListener::build(Executor::default())
+    let listener = TcpListener::build(WeakScope::detached())
         .bind_address(addr)
         .await
         .map_err(|error| anyhow::anyhow!("failed to bind HTTP listener at {addr}: {error}"))?;
@@ -484,20 +482,14 @@ impl HttpTransport {
 
     /// Serve HTTP on `listener` until it fails.
     async fn accept(self: Arc<Self>, listener: TcpListener) {
-        let mut server = HttpServer::auto(Executor::default());
-        // The HTTP/1 read buffer is what bounds a request head: a header
-        // section larger than it fails the connection before any upgrade.
-        // `Config::validate` keeps the value above rama's own floor.
-        if let Err(error) = server.http1_mut().try_set_max_buf_size(self.policy.max_header_bytes) {
-            warn!(
-                error = %error,
-                "max_header_bytes rejected by the HTTP/1 server; using its default"
-            );
-        }
+        let mut server = HttpServer::auto(WeakScope::detached());
+        server.http1_mut().set_max_header_size(self.policy.max_header_bytes);
         server.h2_mut().set_max_header_list_size(
             u32::try_from(self.policy.max_header_bytes).unwrap_or(u32::MAX),
         );
-        listener.serve(server.service(Router { transport: self })).await;
+        listener
+            .serve(server.service(super::required_headers().into_layer(Router { transport: self })))
+            .await;
     }
 
     /// Close every session and wait for them to go, up to `timeout`.
@@ -915,7 +907,7 @@ fn status(code: StatusCode, body: &'static str) -> Response {
 /// directly), which is why the rate limiter treats a missing address as "not
 /// limited" rather than inventing a shared bucket for it.
 fn peer_ip(req: &Request) -> Option<IpAddr> {
-    req.extensions().get_ref::<SocketInfo>().map(|info| info.peer_addr().ip_addr)
+    req.extensions().get_ref::<SocketInfo>().map(|info| info.peer_addr().ip_addr())
 }
 
 /// `429` with the conventional back-off hint.

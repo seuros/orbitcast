@@ -25,11 +25,11 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rama::graceful::WeakScope;
 use rama::http::server::HttpServer;
 use rama::http::ws::Message;
 use rama::http::ws::handshake::client::ClientWebSocket;
 use rama::http::{Body, BodyExtractExt as _, Request, Response, StatusCode};
-use rama::rt::Executor;
 use rama::tcp::server::TcpListener;
 use rama::{Service, http::service::web::response::IntoResponse};
 use serde_json::{Value, json};
@@ -228,14 +228,14 @@ async fn start_rails(answers: &[(&str, Answer)]) -> (SocketAddr, Arc<Journal>) {
         journal: Arc::clone(&journal),
     };
 
-    let listener = TcpListener::build(Executor::default())
+    let listener = TcpListener::build(WeakScope::detached())
         .bind_address("127.0.0.1:0")
         .await
         .expect("stub binds");
     let addr = listener.local_addr().expect("stub address");
 
     tokio::spawn(async move {
-        listener.serve(HttpServer::auto(Executor::default()).service(stub)).await;
+        listener.serve(HttpServer::auto(WeakScope::detached()).service(stub)).await;
     });
 
     (addr, journal)
@@ -580,7 +580,7 @@ async fn a_denied_subscription_is_rejected_and_installs_nothing() {
 async fn a_rails_outage_closes_connections_with_reconnect_true() {
     // Bind and drop: nothing is listening on this address.
     let listener =
-        TcpListener::build(Executor::default()).bind_address("127.0.0.1:0").await.expect("binds");
+        TcpListener::build(WeakScope::detached()).bind_address("127.0.0.1:0").await.expect("binds");
     let rails = listener.local_addr().expect("address");
     drop(listener);
 

@@ -20,11 +20,11 @@ use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use rama::graceful::WeakScope;
 use rama::http::server::HttpServer;
 use rama::http::ws::Message;
 use rama::http::ws::handshake::client::ClientWebSocket;
 use rama::http::{Body, BodyExtractExt as _, Request, Response, StatusCode};
-use rama::rt::Executor;
 use rama::tcp::server::TcpListener;
 use rama::{Service, http::service::web::response::IntoResponse};
 use serde_json::{Value, json};
@@ -149,13 +149,13 @@ impl Service<Request> for RailsStub {
 async fn start_rails() -> (SocketAddr, Arc<Journal>) {
     let journal = Arc::new(Journal::default());
     let stub = RailsStub { journal: Arc::clone(&journal) };
-    let listener = TcpListener::build(Executor::default())
+    let listener = TcpListener::build(WeakScope::detached())
         .bind_address("127.0.0.1:0")
         .await
         .expect("stub binds");
     let addr = listener.local_addr().expect("stub address");
     tokio::spawn(async move {
-        listener.serve(HttpServer::auto(Executor::default()).service(stub)).await;
+        listener.serve(HttpServer::auto(WeakScope::detached()).service(stub)).await;
     });
     (addr, journal)
 }

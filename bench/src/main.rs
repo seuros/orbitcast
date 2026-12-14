@@ -34,15 +34,24 @@
 // module-level allow reaches it (an attribute on the enum does not).
 #![allow(clippy::future_not_send)]
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
+use rama::Service;
+use rama::error::extra::OpaqueError;
+use rama::extensions::Extensions;
+use rama::graceful::WeakScope;
+use rama::http::client::EasyHttpWebClient;
+use rama::http::headers::SecWebSocketProtocol;
+use rama::http::ws::Message;
+use rama::http::ws::handshake::client::{ClientWebSocket, HttpClientWebSocketExt};
+use rama::http::{Request, Response};
+use rama::service::BoxService;
+use rama::utils::str::non_empty_str;
 use tokio::net::TcpStream;
 use tokio::sync::Barrier;
-use tokio_tungstenite::tungstenite::Message;
-use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 use usage_rs::{Args, Cli, RunAsync, Subcommands};
 
 /// The ActionCable subprotocol the relay speaks.
@@ -602,12 +611,37 @@ async fn one_cycle(
 
 // --- websocket helpers -------------------------------------------------------
 
-type Socket = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<TcpStream>>;
+type Socket = ClientWebSocket;
+
+/// Unpooled client for direct `ws://` upgrades.
+static CLIENT: LazyLock<BoxService<Request, Response, OpaqueError>> = LazyLock::new(|| {
+    EasyHttpWebClient::connector_builder(WeakScope::detached())
+        .with_default_tcp_connector()
+        .with_default_dns_connector()
+        .without_proxy_support()
+        .without_tls_support()
+        .with_default_http_connector()
+        .without_connection_pool()
+        .without_alt_svc()
+        .build_client()
+        .boxed()
+});
 
 async fn connect(url: &str) -> Result<Socket, Box<dyn std::error::Error + Send + Sync>> {
-    let mut request = url.into_client_request()?;
-    request.headers_mut().insert("sec-websocket-protocol", SUBPROTOCOL.parse()?);
-    let (socket, _response) = tokio_tungstenite::connect_async(request).await?;
+    let scheme = url.split_once("://").map(|(scheme, _)| scheme);
+    if !scheme.is_some_and(|scheme| scheme.eq_ignore_ascii_case("ws")) {
+        return Err(format!("{url}: only ws:// URLs are supported (built without TLS)").into());
+    }
+
+    let socket = CLIENT
+        .websocket(url)
+        .with_protocols(SecWebSocketProtocol::new(non_empty_str!(SUBPROTOCOL)))
+        .handshake(Extensions::default())
+        .await?;
+
+    if socket.accepted_protocol() != Some(SUBPROTOCOL) {
+        return Err(format!("server did not select the {SUBPROTOCOL} subprotocol").into());
+    }
     Ok(socket)
 }
 
@@ -616,10 +650,10 @@ async fn wait_for(
     socket: &mut Socket,
     expected: &str,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let deadline = Duration::from_secs(10);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
 
     loop {
-        let message = tokio::time::timeout(deadline, socket.next())
+        let message = tokio::time::timeout_at(deadline, socket.next())
             .await
             .map_err(|_| format!("timed out waiting for {expected}"))?
             .ok_or_else(|| format!("socket closed waiting for {expected}"))??;

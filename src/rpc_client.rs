@@ -38,8 +38,12 @@ use std::time::Duration;
 use breaker_machines::{AsyncCircuitBreaker, CircuitError, Policy, Recovery, Threshold};
 use rama::Service as _;
 use rama::http::body::CollectOptions;
-use rama::http::client::DefaultHttpWebClient;
-use rama::http::{Body, BodyExtractExt as _, HeaderValue, Request, header};
+use rama::http::client::EasyHttpWebClient;
+use rama::http::{Body, BodyExtractExt as _, HeaderValue, Request, Response, header};
+use rama::{
+    error::extra::OpaqueError, graceful::WeakScope, service::BoxService,
+    tls::client::TlsClientConfig,
+};
 use tokio::sync::Semaphore;
 use tracing::{debug, warn};
 
@@ -162,7 +166,7 @@ pub struct RpcClient {
     max_reply_bytes: usize,
     /// rama's default web client, which includes its multiplexing connection
     /// pool: consecutive calls reuse the same upstream connection.
-    http: DefaultHttpWebClient,
+    http: BoxService<Request, Response, OpaqueError>,
     permits: Arc<Semaphore>,
     breaker: AsyncCircuitBreaker,
     /// Where call outcomes and latencies are recorded. `None` for a client
@@ -213,7 +217,16 @@ impl RpcClient {
             authorization,
             deadline: config.deadline,
             max_reply_bytes: config.max_reply_bytes.max(1),
-            http: DefaultHttpWebClient::default(),
+            http: EasyHttpWebClient::connector_builder(WeakScope::detached())
+                .with_default_tcp_connector()
+                .with_default_dns_connector()
+                .without_proxy_support()
+                .with_tls_support_using_rustls(TlsClientConfig::new().with_alpn_http_auto())
+                .with_default_http_connector()
+                .with_default_connection_pool()
+                .without_alt_svc()
+                .build_client()
+                .boxed(),
             permits: Arc::new(Semaphore::new(config.max_concurrency)),
             breaker,
             metrics: None,

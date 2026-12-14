@@ -52,12 +52,12 @@
 use std::convert::Infallible;
 use std::sync::Arc;
 
-use rama::Service;
+use rama::graceful::WeakScope;
 use rama::http::body::CollectOptions;
 use rama::http::server::HttpServer;
 use rama::http::{Body, BodyExtractExt as _, Method, Request, Response, StatusCode, header};
-use rama::rt::Executor;
 use rama::tcp::server::TcpListener;
+use rama::{Layer, Service};
 use subtle::ConstantTimeEq as _;
 use tokio::sync::Semaphore;
 use tracing::{debug, info, warn};
@@ -174,7 +174,11 @@ impl IngressTransport {
     /// Serve HTTP on `listener` until it fails.
     async fn accept(self: Arc<Self>, listener: TcpListener) {
         listener
-            .serve(HttpServer::auto(Executor::default()).service(IngressRouter { transport: self }))
+            .serve(
+                HttpServer::auto(WeakScope::detached()).service(
+                    super::required_headers().into_layer(IngressRouter { transport: self }),
+                ),
+            )
             .await;
     }
 

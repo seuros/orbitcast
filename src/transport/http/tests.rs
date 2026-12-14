@@ -1,14 +1,3 @@
-// Every binding clippy::significant_drop_tightening flags in this module is a
-// fixture of Arcs and JoinHandles, never a lock guard: the lint walks field
-// types transitively and reaches `RpcClient`'s rama connection pool (or a rama
-// HTTP client's own pool), whose slots are tokio semaphore permits marked
-// `#[clippy::has_significant_drop]`.
-#![expect(
-    clippy::significant_drop_tightening,
-    reason = "HttpTransport is a fixture of Arcs/JoinHandles reaching pool permits, \
-              not a lock guard"
-)]
-
 use super::*;
 use crate::transport::test_support::{backend_unready, config};
 use rama::http::headers::HeaderMapExt;

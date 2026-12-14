@@ -1,15 +1,3 @@
-// `clippy::significant_drop_tightening` cannot tell these fixtures from lock
-// guards. `RpcClient` owns rama's connection pool, whose slots are tokio
-// semaphore permits (`#[clippy::has_significant_drop]`), and the lint walks
-// field types transitively: `DispatchContext`, `SessionDispatch`,
-// `Connections`, and `Backend` (through its weak driver registry) all reach
-// one. The dispatch submodules share these fixtures, so one expectation here
-// covers them too.
-#![expect(
-    clippy::significant_drop_tightening,
-    reason = "the fixtures reach RpcClient's pool permits; none of them is a lock guard"
-)]
-
 use std::assert_matches;
 
 use super::*;

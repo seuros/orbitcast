@@ -100,10 +100,8 @@ Knobs shared by the scripts: `BACKEND` (`memory` | `postgres`), `ADDR`,
    `ORBITCAST_RATE_COMMANDS_PER_CONN_PER_SEC=0` are set for the run. Without
    that, a fanout run past 60 clients measures the rate limiter. Never copy
    those values into a deployment.
-2. **They use a different WebSocket implementation than the server.**
-   `tokio-tungstenite` on the client side, rama on the server side: a
-   generator that shares the implementation under test cannot expose a bug in
-   it.
+2. **Both ends use rama.** These are load measurements, not an independent
+   check of WebSocket interoperability.
 
 ## Limits of the generator
 

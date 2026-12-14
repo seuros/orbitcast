@@ -1,11 +1,3 @@
-// `RpcClient` owns rama's connection pool, whose slots are tokio semaphore
-// permits marked `#[clippy::has_significant_drop]`; the lint walks field types
-// transitively, so every fixture that holds a client looks like a lock guard.
-#![expect(
-    clippy::significant_drop_tightening,
-    reason = "the fixtures reach RpcClient's pool permits; none of them is a lock guard"
-)]
-
 use super::*;
 
 use std::assert_matches;
@@ -16,10 +8,10 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use rama::Service;
+use rama::graceful::WeakScope;
 use rama::http::server::HttpServer;
 use rama::http::service::web::response::IntoResponse;
 use rama::http::{Response, StatusCode};
-use rama::rt::Executor;
 use rama::tcp::server::TcpListener;
 
 use crate::protocol::v1::rpc::{Operation, Outcome, RpcReply};
@@ -152,14 +144,14 @@ async fn start_stub(behaviour: Behaviour) -> (SocketAddr, Arc<Observed>) {
     let observed = Arc::new(Observed::default());
     let stub = Stub { behaviour, observed: Arc::clone(&observed) };
 
-    let listener = TcpListener::build(Executor::default())
+    let listener = TcpListener::build(WeakScope::detached())
         .bind_address("127.0.0.1:0")
         .await
         .expect("stub binds");
     let addr = listener.local_addr().expect("stub address");
 
     tokio::spawn(async move {
-        listener.serve(HttpServer::auto(Executor::default()).service(stub)).await;
+        listener.serve(HttpServer::auto(WeakScope::detached()).service(stub)).await;
     });
 
     (addr, observed)
@@ -455,7 +447,7 @@ async fn an_unreachable_endpoint_is_a_transport_failure() {
     // Bind and immediately drop the listener: the port is (almost certainly)
     // free, so connecting fails rather than hanging.
     let listener =
-        TcpListener::build(Executor::default()).bind_address("127.0.0.1:0").await.expect("binds");
+        TcpListener::build(WeakScope::detached()).bind_address("127.0.0.1:0").await.expect("binds");
     let addr = listener.local_addr().expect("address");
     drop(listener);
 

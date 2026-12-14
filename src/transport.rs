@@ -41,6 +41,13 @@ pub mod docking;
 pub mod http;
 pub mod ingress;
 
+/// Gives responses the `Date` and `Server` they lack: rama 0.5 servers add
+/// neither themselves.
+fn required_headers() -> rama::http::layer::required_header::AddRequiredResponseHeadersLayer {
+    rama::http::layer::required_header::AddRequiredResponseHeadersLayer::new()
+        .with_server(rama::http::headers::Server::from_static("orbitcast"))
+}
+
 #[cfg(test)]
 mod test_support;
 
